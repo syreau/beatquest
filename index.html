@@ -1,0 +1,421 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BeatQuest</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Trebuchet MS", Arial, sans-serif;
+    background: #f1f5ff;
+    color: #24304d;
+    text-align: center;
+  }
+  header {
+    background: linear-gradient(120deg, #6257d9, #328bd8);
+    color: white;
+    padding: 26px 16px;
+  }
+  header h1 { font-size: 2.7rem; margin: 0; }
+  header p { margin: 8px 0 0; font-size: 1.05rem; }
+  main { max-width: 760px; margin: 24px auto; padding: 0 16px; }
+  .panel {
+    background: white;
+    border-radius: 22px;
+    padding: 24px;
+    margin-bottom: 18px;
+    box-shadow: 0 5px 18px #24304d16;
+  }
+  h2 { margin-top: 0; }
+  .modes {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+  button {
+    border: 0;
+    border-radius: 16px;
+    padding: 16px;
+    font-size: 1rem;
+    font-weight: bold;
+    cursor: pointer;
+    transition: transform .12s, filter .12s;
+  }
+  button:hover { filter: brightness(.96); transform: translateY(-2px); }
+  button:active { transform: scale(.97); }
+  button:focus-visible { outline: 4px solid #24304d; outline-offset: 3px; }
+  .mode { color: white; min-height: 105px; }
+  .freeze { background: #e76b54; }
+  .repeat { background: #438bd9; }
+  .switch { background: #8a65cc; }
+  .turns { background: #39a68c; }
+  .action { background: #6257d9; color: white; margin: 8px; }
+  .secondary { background: #e8ebf7; color: #24304d; margin: 8px; }
+  .big { font-size: 1.35rem; padding: 20px 30px; }
+  .hidden { display: none !important; }
+  #prompt {
+    font-size: 2rem;
+    font-weight: bold;
+    min-height: 70px;
+    margin: 20px 0;
+  }
+  #feedback { font-size: 1.2rem; min-height: 36px; font-weight: bold; }
+  #progress { color: #68718a; }
+  .pads {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    max-width: 440px;
+    margin: 20px auto;
+  }
+  .pad { min-height: 90px; color: white; font-size: 1.6rem; }
+  .red { background: #e76b54; }
+  .blue { background: #438bd9; }
+  .yellow { background: #e5b73e; color: #352b12; }
+  .green { background: #39a68c; }
+  .purple { background: #8a65cc; }
+  .orange { background: #e58c3e; }
+  .instruction { color: #56617a; line-height: 1.55; }
+  footer { padding: 20px; color: #778099; font-size: .9rem; }
+  @media(max-width: 480px) {
+    header h1 { font-size: 2.2rem; }
+    .modes { grid-template-columns: 1fr 1fr; }
+    .panel { padding: 18px; }
+    .pad { min-height: 75px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🎵 BeatQuest</h1>
+  <p>Listen, move, think, and play!</p>
+</header>
+
+<main>
+  <section id="home" class="panel">
+    <h2>Welcome to BeatQuest!</h2>
+    <p class="instruction">
+      Choose a musical game. Follow the sounds, watch the signals,
+      and see what you can do!
+    </p>
+    <div class="modes">
+      <button class="mode freeze" onclick="startGame('freeze')">
+        🛑 Freeze!<br><small>Practice stopping</small>
+      </button>
+      <button class="mode repeat" onclick="startGame('repeat')">
+        🥁 Repeat!<br><small>Remember the rhythm</small>
+      </button>
+      <button class="mode switch" onclick="startGame('switch')">
+        🔄 Switch!<br><small>Change your action</small>
+      </button>
+      <button class="mode turns" onclick="startGame('turns')">
+        🤝 Take Turns!<br><small>Play together</small>
+      </button>
+    </div>
+  </section>
+
+  <section id="game" class="panel hidden">
+    <h2 id="gameTitle">Game</h2>
+    <p id="instructions" class="instruction"></p>
+    <p id="progress"></p>
+    <div id="prompt">Ready?</div>
+    <div id="feedback" aria-live="polite"></div>
+    <div id="controls"></div>
+    <button class="secondary" onclick="goHome()">← Back to games</button>
+  </section>
+
+  <section class="panel">
+    <h2>🌟 What are we practicing?</h2>
+    <p class="instruction">
+      <b>Stopping:</b> Learning when to pause an action.<br>
+      <b>Remembering:</b> Listening and repeating a pattern.<br>
+      <b>Switching:</b> Changing what you do when the signal changes.<br>
+      <b>Taking turns:</b> Waiting, listening, and playing together.
+    </p>
+  </section>
+</main>
+
+<footer>BeatQuest • A musical learning game concept</footer>
+
+<script>
+let audioContext;
+let currentGame = "";
+let round = 0;
+let sequence = [];
+let playerSequence = [];
+let turnSequence = [];
+let turnPlayer = 1;
+let switchAction = "";
+let timer = null;
+let locked = false;
+
+function sound(frequency = 440, duration = 0.16) {
+  try {
+    audioContext = audioContext || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioContext.state === "suspended") audioContext.resume();
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    oscillator.frequency.value = frequency;
+    oscillator.type = "sine";
+    gain.gain.setValueAtTime(0.15, audioContext.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + duration);
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+    oscillator.start();
+    oscillator.stop(audioContext.currentTime + duration);
+  } catch (e) {}
+}
+
+const notes = [262, 330, 392, 440, 523, 587];
+const colors = ["red", "blue", "yellow", "green", "purple", "orange"];
+const symbols = ["🔴", "🔵", "🟡", "🟢", "🟣", "🟠"];
+
+function setPrompt(text) {
+  document.getElementById("prompt").textContent = text;
+}
+
+function setFeedback(text) {
+  document.getElementById("feedback").textContent = text;
+}
+
+function setProgress(text) {
+  document.getElementById("progress").textContent = text;
+}
+
+function clearTimer() {
+  if (timer) clearTimeout(timer);
+  timer = null;
+}
+
+function startGame(game) {
+  clearTimer();
+  currentGame = game;
+  round = 0;
+  locked = false;
+  document.getElementById("home").classList.add("hidden");
+  document.getElementById("game").classList.remove("hidden");
+  document.getElementById("controls").innerHTML = "";
+
+  const titles = {
+    freeze: "🛑 Freeze!",
+    repeat: "🥁 Repeat the Rhythm!",
+    switch: "🔄 Switch It Up!",
+    turns: "🤝 Take Turns!"
+  };
+  const instructions = {
+    freeze: "Tap the button while the music plays. When the music stops, FREEZE!",
+    repeat: "Listen to the sounds. Then tap the colored buttons in the same order.",
+    switch: "Follow the instruction. Sometimes the action will change!",
+    turns: "Two players take turns adding sounds to a group rhythm."
+  };
+
+  document.getElementById("gameTitle").textContent = titles[game];
+  document.getElementById("instructions").textContent = instructions[game];
+
+  if (game === "freeze") freezeRound();
+  if (game === "repeat") repeatRound();
+  if (game === "switch") switchRound();
+  if (game === "turns") turnsRound();
+}
+
+function goHome() {
+  clearTimer();
+  currentGame = "";
+  document.getElementById("game").classList.add("hidden");
+  document.getElementById("home").classList.remove("hidden");
+}
+
+function finishGame(message) {
+  clearTimer();
+  locked = true;
+  setPrompt("🎉 Great playing!");
+  setFeedback(message);
+  document.getElementById("controls").innerHTML =
+    '<button class="action" onclick="startGame(currentGame)">Play again!</button>';
+}
+
+/* FREEZE GAME */
+function freezeRound() {
+  if (round >= 3) {
+    finishGame("You practiced listening and stopping. Nice work!");
+    return;
+  }
+  round++;
+  locked = false;
+  setProgress("Round " + round + " of 3");
+  setFeedback("Tap along while the music plays!");
+  setPrompt("🎵 PLAY!");
+  document.getElementById("controls").innerHTML =
+    '<button class="action big" onclick="freezeTap()">👏 TAP!</button>';
+
+  let count = 0;
+  function beat() {
+    if (currentGame !== "freeze" || locked) return;
+    if (count >= 4) {
+      locked = true;
+      setPrompt("🛑 FREEZE!");
+      setFeedback("Stop tapping!");
+      sound(180, 0.35);
+      timer = setTimeout(() => {
+        setFeedback("You stopped when the music stopped!");
+        timer = setTimeout(freezeRound, 1200);
+      }, 1000);
+      return;
+    }
+    sound(440, 0.12);
+    count++;
+    timer = setTimeout(beat, 550);
+  }
+  timer = setTimeout(beat, 400);
+}
+
+function freezeTap() {
+  if (currentGame !== "freeze" || locked) return;
+  sound(330, 0.1);
+}
+
+/* REPEAT GAME */
+function repeatRound() {
+  if (round >= 3) {
+    finishGame("You listened carefully and remembered the patterns!");
+    return;
+  }
+  round++;
+  locked = true;
+  playerSequence = [];
+  sequence = Array.from({length: round + 2}, () => Math.floor(Math.random() * 4));
+  setProgress("Round " + round + " of 3");
+  setPrompt("👂 Listen!");
+  setFeedback("Remember the colors in order.");
+  document.getElementById("controls").innerHTML = "";
+
+  let i = 0;
+  function playNext() {
+    if (currentGame !== "repeat") return;
+    if (i >= sequence.length) {
+      locked = false;
+      setPrompt("Your turn!");
+      setFeedback("Repeat the pattern.");
+      showPads();
+      return;
+    }
+    sound(notes[sequence[i]], 0.28);
+    setPrompt(symbols[sequence[i]]);
+    i++;
+    timer = setTimeout(playNext, 750);
+  }
+  timer = setTimeout(playNext, 700);
+}
+
+function showPads() {
+  const controls = document.getElementById("controls");
+  controls.innerHTML = '<div class="pads">' +
+    [0,1,2,3].map(n =>
+      `<button class="pad ${colors[n]}" onclick="repeatTap(${n})">${symbols[n]}</button>`
+    ).join("") + '</div>';
+}
+
+function repeatTap(n) {
+  if (locked || currentGame !== "repeat") return;
+  sound(notes[n]);
+  playerSequence.push(n);
+  const index = playerSequence.length - 1;
+
+  if (playerSequence[index] !== sequence[index]) {
+    locked = true;
+    setFeedback("Almost! Let's try that pattern again.");
+    timer = setTimeout(repeatRound, 1300);
+    return;
+  }
+  if (playerSequence.length === sequence.length) {
+    locked = true;
+    setFeedback("That's right! Great remembering!");
+    timer = setTimeout(repeatRound, 1300);
+  } else {
+    setFeedback("Good! Keep going!");
+  }
+}
+
+/* SWITCH GAME */
+function switchRound() {
+  if (round >= 5) {
+    finishGame("You practiced changing actions when the signal changed!");
+    return;
+  }
+  round++;
+  locked = false;
+  switchAction = Math.random() < 0.5 ? "TAP" : "CLAP";
+  setProgress("Challenge " + round + " of 5");
+  setPrompt(switchAction === "TAP" ? "🔵 TAP!" : "🟡 CLAP!");
+  setFeedback("Choose the matching action.");
+  document.getElementById("controls").innerHTML =
+    '<button class="action big" onclick="switchTap(\'TAP\')">👏 TAP</button>' +
+    '<button class="action big" onclick="switchTap(\'CLAP\')">🙌 CLAP</button>';
+  sound(switchAction === "TAP" ? 440 : 587);
+}
+
+function switchTap(action) {
+  if (locked || currentGame !== "switch") return;
+  locked = true;
+  if (action === switchAction) {
+    setFeedback("Correct! Nice switching!");
+    sound(523);
+  } else {
+    setFeedback("Good try! Watch the signal next time.");
+    sound(180);
+  }
+  timer = setTimeout(switchRound, 1200);
+}
+
+/* TAKE TURNS GAME */
+function turnsRound() {
+  if (round >= 6) {
+    finishGame("You built a rhythm together. Great teamwork!");
+    return;
+  }
+  round++;
+  turnPlayer = round % 2 === 1 ? 1 : 2;
+  locked = false;
+  setProgress("Sound " + round + " of 6");
+  setPrompt("Player " + turnPlayer + "'s turn!");
+  setFeedback("Choose a sound to add to the rhythm.");
+  document.getElementById("controls").innerHTML =
+    '<div class="pads">' +
+    [0,1,2,3].map(n =>
+      `<button class="pad ${colors[n]}" onclick="turnTap(${n})">${symbols[n]}</button>`
+    ).join("") + '</div>';
+}
+
+function turnTap(n) {
+  if (locked || currentGame !== "turns") return;
+  locked = true;
+  turnSequence.push(n);
+  sound(notes[n], 0.25);
+  setFeedback("Added! Now listen to your growing rhythm.");
+  setPrompt("🎶");
+  timer = setTimeout(() => {
+    if (round >= 6) {
+      let i = 0;
+      function replay() {
+        if (i >= turnSequence.length) {
+          finishGame("You made music together!");
+          return;
+        }
+        sound(notes[turnSequence[i]], 0.25);
+        setPrompt(symbols[turnSequence[i]]);
+        i++;
+        timer = setTimeout(replay, 550);
+      }
+      replay();
+    } else {
+      turnsRound();
+    }
+  }, 800);
+}
+</script>
+</body>
+</html>
